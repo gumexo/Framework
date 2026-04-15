@@ -1,0 +1,268 @@
+--// Lightweight UI Framework (Fixed Architecture)
+
+local UILibrary = {}
+UILibrary.__index = UILibrary
+
+-- Services
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Theme
+local Theme = {
+    Main = Color3.fromRGB(20, 20, 25),
+    Accent = Color3.fromRGB(0, 170, 255),
+    Text = Color3.fromRGB(255, 255, 255)
+}
+
+-----------------------------------------------------
+-- 🧠 GLOBAL INPUT SYSTEM (NO MEMORY LEAK)
+-----------------------------------------------------
+
+local Input = {
+    activeSlider = nil,
+    draggingWindow = nil
+}
+
+if not _G.__UI_INPUT_CONNECTED then
+    _G.__UI_INPUT_CONNECTED = true
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            if Input.activeSlider then
+                Input.activeSlider(input.Position.X)
+            end
+
+            if Input.draggingWindow and Input.draggingWindow.UpdateDrag then
+                Input.draggingWindow:UpdateDrag(input)
+            end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            Input.activeSlider = nil
+            Input.draggingWindow = nil
+        end
+    end)
+end
+
+-----------------------------------------------------
+-- 🪟 WINDOW SYSTEM
+-----------------------------------------------------
+
+function UILibrary:CreateWindow(title)
+
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Parent = PlayerGui
+    ScreenGui.Name = "UI_Framework"
+
+    local Main = Instance.new("Frame")
+    Main.Size = UDim2.new(0, 520, 0, 360)
+    Main.Position = UDim2.new(0.5, -260, 0.5, -180)
+    Main.BackgroundColor3 = Theme.Main
+    Main.Active = true
+    Main.Parent = ScreenGui
+
+    Instance.new("UICorner", Main)
+
+    -------------------------------------------------
+    -- Header
+    -------------------------------------------------
+
+    local Header = Instance.new("Frame")
+    Header.Size = UDim2.new(1, 0, 0, 40)
+    Header.BackgroundTransparency = 1
+    Header.Parent = Main
+
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, 0, 1, 0)
+    Title.BackgroundTransparency = 1
+    Title.Text = title
+    Title.TextColor3 = Theme.Text
+    Title.Font = Enum.Font.GothamBold
+    Title.TextSize = 18
+    Title.Parent = Header
+
+    -------------------------------------------------
+    -- Container
+    -------------------------------------------------
+
+    local Container = Instance.new("Frame")
+    Container.Size = UDim2.new(1, -20, 1, -50)
+    Container.Position = UDim2.new(0, 10, 0, 45)
+    Container.BackgroundTransparency = 1
+    Container.Parent = Main
+
+    local Layout = Instance.new("UIListLayout")
+    Layout.Padding = UDim.new(0, 8)
+    Layout.Parent = Container
+
+    -------------------------------------------------
+    -- DRAG SYSTEM (FIXED)
+    -------------------------------------------------
+
+    local dragging = false
+    local dragStart
+    local startPos
+
+    local WindowController = {}
+
+    function WindowController:UpdateDrag(input)
+        local delta = input.Position - dragStart
+
+        Main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = Main.Position
+
+            Input.draggingWindow = WindowController
+        end
+    end)
+
+    -------------------------------------------------
+    -- ELEMENTS STORAGE
+    -------------------------------------------------
+
+    local Library = {}
+    Library.Elements = {}
+
+    -------------------------------------------------
+    -- BUTTON
+    -------------------------------------------------
+
+    function Library:AddButton(text, callback)
+
+        local Button = Instance.new("TextButton")
+        Button.Size = UDim2.new(1, 0, 0, 35)
+        Button.BackgroundColor3 = Theme.Accent
+        Button.Text = text
+        Button.TextColor3 = Color3.new(1,1,1)
+        Button.Font = Enum.Font.Gotham
+        Button.TextSize = 14
+        Button.Parent = Container
+
+        Instance.new("UICorner", Button)
+
+        Button.MouseEnter:Connect(function()
+            Button.BackgroundColor3 = Color3.fromRGB(0, 140, 220)
+        end)
+
+        Button.MouseLeave:Connect(function()
+            Button.BackgroundColor3 = Theme.Accent
+        end)
+
+        Button.MouseButton1Click:Connect(callback)
+
+        table.insert(Library.Elements, Button)
+    end
+
+    -------------------------------------------------
+    -- TOGGLE
+    -------------------------------------------------
+
+    function Library:AddToggle(text, callback)
+
+        local state = false
+
+        local Toggle = Instance.new("TextButton")
+        Toggle.Size = UDim2.new(1, 0, 0, 35)
+        Toggle.BackgroundColor3 = Color3.fromRGB(40,40,40)
+        Toggle.Text = text .. ": OFF"
+        Toggle.TextColor3 = Theme.Text
+        Toggle.Font = Enum.Font.Gotham
+        Toggle.TextSize = 14
+        Toggle.Parent = Container
+
+        Instance.new("UICorner", Toggle)
+
+        Toggle.MouseButton1Click:Connect(function()
+            state = not state
+            Toggle.Text = text .. (state and ": ON" or ": OFF")
+            callback(state)
+        end)
+
+        table.insert(Library.Elements, Toggle)
+    end
+
+    -------------------------------------------------
+    -- SLIDER (NO MEMORY LEAK FIXED)
+    -------------------------------------------------
+
+    function Library:AddSlider(text, min, max, callback)
+
+        local value = min
+
+        local Frame = Instance.new("Frame")
+        Frame.Size = UDim2.new(1, 0, 0, 45)
+        Frame.BackgroundTransparency = 1
+        Frame.Parent = Container
+
+        local Label = Instance.new("TextLabel")
+        Label.Size = UDim2.new(1, 0, 0, 18)
+        Label.BackgroundTransparency = 1
+        Label.Text = text .. ": " .. value
+        Label.TextColor3 = Theme.Text
+        Label.Font = Enum.Font.Gotham
+        Label.TextSize = 14
+        Label.Parent = Frame
+
+        local Bar = Instance.new("Frame")
+        Bar.Size = UDim2.new(1, 0, 0, 8)
+        Bar.Position = UDim2.new(0, 0, 0, 25)
+        Bar.BackgroundColor3 = Color3.fromRGB(50,50,50)
+        Bar.Parent = Frame
+
+        Instance.new("UICorner", Bar)
+
+        local Fill = Instance.new("Frame")
+        Fill.Size = UDim2.new(0, 0, 1, 0)
+        Fill.BackgroundColor3 = Theme.Accent
+        Fill.Parent = Bar
+
+        Instance.new("UICorner", Fill)
+
+        local function update(x)
+
+            local percent = math.clamp(
+                (x - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X,
+                0, 1
+            )
+
+            value = math.floor(min + (max - min) * percent)
+
+            TweenService:Create(Fill, TweenInfo.new(0.05), {
+                Size = UDim2.new(percent, 0, 1, 0)
+            }):Play()
+
+            Label.Text = text .. ": " .. value
+            callback(value)
+        end
+
+        Bar.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                Input.activeSlider = update
+                update(input.Position.X)
+            end
+        end)
+
+        table.insert(Library.Elements, Frame)
+    end
+
+    -------------------------------------------------
+    return Library
+end
+
+return UILibrary
